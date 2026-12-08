@@ -16,6 +16,14 @@ import {
   saveOfflineDraft,
   syncDrafts,
   pendingDraftCount,
+  setSeedLimit,
+  submitCollectionReceipt,
+  applyForSeeds,
+  issueSeeds,
+  requisitionStatus,
+  receiptStatus,
+  quotaSnapshot,
+  resetSeedQuota,
 } from '@/business'
 
 describe('localStorage persistence', () => {
@@ -174,5 +182,215 @@ describe('overview', () => {
     expect(result).toHaveProperty('cards')
     expect(result).toHaveProperty('modules')
     expect(result.cards.length).toBeGreaterThan(0)
+  })
+})
+
+describe('seed quota by mother tree (采种限额)', () => {
+  const SEASON = '2026-冬'
+
+  beforeEach(() => {
+    resetSeedQuota()
+  })
+
+  // 场景主线：M8 原许可 30，巡查员已取 18（回执未回），许可更正为 22，苗床乙申请 10 粒
+  function seedM8() {
+    expect(setSeedLimit('M8', SEASON, 30).ok).toBe(true)
+    const first = submitCollectionReceipt({
+      receiptNo: 'RC-M8-001', treeCode: 'M8', season: SEASON,
+      quantity: 18, collector: '王建国', acknowledged: false,
+    })
+    expect(first.ok).toBe(true)
+    expect(first.accepted).toBe(18)
+    expect(setSeedLimit('M8', SEASON, 22, '档案负责人更正').ok).toBe(true)
+  }
+
+  it('领种判定把已采收、可领额度、留档核对差额分别交给苗床', () => {
+    seedM8()
+    const det = applyForSeeds({
+      applicationNo: 'REQ-M8-001', treeCode: 'M8', season: SEASON,
+      bedName: '苗床乙', requested: 10,
+    })
+    expect(det.ok).toBe(true)
+    expect(det.collected).toBe(18) // 已实际采收
+    expect(det.available).toBe(4) // 可以领走的额度 = 22 - 18
+    expect(det.unverified).toBe(18) // 留给档案核对的差额（回执未回）
+    expect(det.issuableNow).toBe(4) // 先领合规部分
+    expect(det.deficit).toBe(10)
+    expect(det.heldReceipt).toBe(true) // 其余 6 粒只能给候领回执
+  })
+
+  it('重开手机后按扣额联实际领取，档案可查已扣数量、领用编号与缺口', () => {
+    seedM8()
+    applyForSeeds({
+      applicationNo: 'REQ-M8-001', treeCode: 'M8', season: SEASON,
+      bedName: '苗床乙', requested: 10,
+    })
+    // 台账直接落在 localStorage，手机重开后仍在，按原申请号领取即可
+    const issued = issueSeeds('REQ-M8-001')
+    expect(issued.ok).toBe(true)
+    expect(issued.issued).toBe(4)
+    expect(issued.issueNo).toBe('ISS-M8-001')
+    expect(issued.deficit).toBe(6)
+
+    const status = requisitionStatus('REQ-M8-001')
+    expect(status.issued).toBe(4) // 已经扣下的数量
+    expect(status.issueNos).toEqual(['ISS-M8-001']) // 对应的领用编号
+    expect(status.deficit).toBe(6) // 原申请还缺多少
+
+    const snap = quotaSnapshot('M8', SEASON)
+    expect(snap.used).toBe(22)
+    expect(snap.available).toBe(0)
+  })
+
+  it('另一张申领单不能重复用掉已经签发的 4 粒', () => {
+    seedM8()
+    applyForSeeds({
+      applicationNo: 'REQ-M8-001', treeCode: 'M8', season: SEASON,
+      bedName: '苗床乙', requested: 10,
+    })
+    issueSeeds('REQ-M8-001')
+    const other = applyForSeeds({
+      applicationNo: 'REQ-M8-002', treeCode: 'M8', season: SEASON,
+      bedName: '苗床丙', requested: 4,
+    })
+    expect(other.issuableNow).toBe(0)
+    const issued = issueSeeds('REQ-M8-002')
+    expect(issued.issued).toBe(0)
+    expect(issued.held).toBe(true)
+  })
+
+  it('原申请整笔候领时不占额度，另一笔合规请求仍可领那 4 粒', () => {
+    seedM8()
+    applyForSeeds({
+      applicationNo: 'REQ-M8-001', treeCode: 'M8', season: SEASON,
+      bedName: '苗床乙', requested: 10,
+    })
+    const held = issueSeeds('REQ-M8-001', 'whole') // 给不齐整笔，只开候领回执
+    expect(held.issued).toBe(0)
+    expect(held.held).toBe(true)
+
+    const other = applyForSeeds({
+      applicationNo: 'REQ-M8-002', treeCode: 'M8', season: SEASON,
+      bedName: '苗床丙', requested: 4,
+    })
+    expect(other.issuableNow).toBe(4) // 候领未占额度
+    expect(issueSeeds('REQ-M8-002').issued).toBe(4)
+
+    // 按原号重新办理：额度已用完，原申请仍候领
+    const again = applyForSeeds({
+      applicationNo: 'REQ-M8-001', treeCode: 'M8', season: SEASON,
+      bedName: '苗床乙', requested: 10,
+    })
+    expect(again.issuableNow).toBe(0)
+    expect(again.deficit).toBe(10)
+  })
+
+  it('签收联重送两次不重复扣额，仍按原号回查实际采收，且不挪用他树余量', () => {
+    seedM8()
+    for (let i = 0; i < 2; i++) {
+      const resend = submitCollectionReceipt({
+        receiptNo: 'RC-M8-001', treeCode: 'M8', season: SEASON,
+        quantity: 18, collector: '王建国', acknowledged: true,
+      })
+      expect(resend.ok).toBe(true)
+      expect(resend.duplicate).toBe(true)
+      expect(resend.accepted).toBe(18)
+    }
+    const status = receiptStatus('RC-M8-001')
+    expect(status.accepted).toBe(18) // 按原号回查实际采收
+    expect(status.submissions).toBe(3)
+
+    const snap = quotaSnapshot('M8', SEASON)
+    expect(snap.collected).toBe(18) // 没有变成 36 或 54
+    expect(snap.unverified).toBe(0) // 回执已回，留档核对差额清零
+
+    // 另一棵母树的余量不能拿来填 M8
+    setSeedLimit('M9', SEASON, 50)
+    expect(quotaSnapshot('M8', SEASON).available).toBe(4)
+    expect(quotaSnapshot('M9', SEASON).available).toBe(50)
+  })
+
+  it('超过已核定上限的种子只能待核，不能改成可播种库存', () => {
+    setSeedLimit('M7', SEASON, 10)
+    const result = submitCollectionReceipt({
+      receiptNo: 'RC-M7-001', treeCode: 'M7', season: SEASON,
+      quantity: 14, collector: '李明辉', acknowledged: true,
+    })
+    expect(result.accepted).toBe(10)
+    expect(result.pendingReview).toBe(4)
+
+    const snap = quotaSnapshot('M7', SEASON)
+    expect(snap.pendingReview).toBe(4)
+    expect(snap.available).toBe(0)
+
+    // 待核的 4 粒领不出来
+    const det = applyForSeeds({
+      applicationNo: 'REQ-M7-001', treeCode: 'M7', season: SEASON,
+      bedName: '苗床甲', requested: 4,
+    })
+    expect(det.issuableNow).toBe(0)
+    expect(issueSeeds('REQ-M7-001').issued).toBe(0)
+  })
+
+  it('完成乙的实际领用后，树木档案显示已用限额，另一苗床只能按实际剩额申请', () => {
+    seedM8()
+    applyForSeeds({
+      applicationNo: 'REQ-M8-001', treeCode: 'M8', season: SEASON,
+      bedName: '苗床乙', requested: 10,
+    })
+    issueSeeds('REQ-M8-001')
+
+    const snap = quotaSnapshot('M8', SEASON)
+    expect(snap.limit).toBe(22)
+    expect(snap.collected).toBe(18)
+    expect(snap.issued).toBe(4)
+    expect(snap.used).toBe(22)
+    expect(snap.available).toBe(0)
+    expect(snap.held).toBe(6) // 乙还缺 6 粒候领
+    expect(snap.followups.length).toBeGreaterThan(0)
+
+    const late = applyForSeeds({
+      applicationNo: 'REQ-M8-003', treeCode: 'M8', season: SEASON,
+      bedName: '苗床丙', requested: 2,
+    })
+    expect(late.issuableNow).toBe(0) // 只能按实际剩额（0）申请
+    expect(late.heldReceipt).toBe(true)
+  })
+
+  it('更正许可后可按原申请号补领缺口', () => {
+    seedM8()
+    applyForSeeds({
+      applicationNo: 'REQ-M8-001', treeCode: 'M8', season: SEASON,
+      bedName: '苗床乙', requested: 10,
+    })
+    issueSeeds('REQ-M8-001')
+    expect(requisitionStatus('REQ-M8-001').deficit).toBe(6)
+
+    setSeedLimit('M8', SEASON, 28, '档案负责人再次更正')
+    const topUp = issueSeeds('REQ-M8-001')
+    expect(topUp.issued).toBe(6)
+    expect(topUp.deficit).toBe(0)
+
+    const status = requisitionStatus('REQ-M8-001')
+    expect(status.issued).toBe(10)
+    expect(status.issueNos).toHaveLength(2)
+    expect(quotaSnapshot('M8', SEASON).used).toBe(28)
+  })
+
+  it('未核定上限的母树采收全部待核；签收联与原记录不一致时拒收', () => {
+    const noPermit = submitCollectionReceipt({
+      receiptNo: 'RC-M5-001', treeCode: 'M5', season: SEASON,
+      quantity: 8, collector: '王建国', acknowledged: true,
+    })
+    expect(noPermit.accepted).toBe(0)
+    expect(noPermit.pendingReview).toBe(8)
+
+    setSeedLimit('M5', SEASON, 20)
+    const conflict = submitCollectionReceipt({
+      receiptNo: 'RC-M5-001', treeCode: 'M5', season: SEASON,
+      quantity: 9, collector: '王建国', acknowledged: true,
+    })
+    expect(conflict.ok).toBe(false) // 同号不同量，按原号保留，不重复扣额
+    expect(receiptStatus('RC-M5-001').accepted).toBe(0)
   })
 })

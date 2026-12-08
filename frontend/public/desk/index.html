@@ -23,6 +23,43 @@
   </form>
 </section>
 <section>
+  <h2>采种限额与领种判定</h2>
+  <div class="controls">
+    <label>母树编号<input id="q-tree" autocomplete="off" placeholder="例如：M8" /></label>
+    <label>季度<input id="q-season" autocomplete="off" placeholder="例如：2026-冬" /></label>
+  </div>
+  <h3>采种上限</h3>
+  <form id="q-limit-form">
+    <label>核定上限（粒）<input id="q-limit" type="number" min="0" step="1" required /></label>
+    <p><button>核定 / 更正上限</button></p>
+  </form>
+  <h3>现场采种签收联</h3>
+  <form id="q-receipt-form">
+    <label>签收编号<input id="q-receipt" required autocomplete="off" placeholder="原号重送不重复扣额" /></label>
+    <label>采收数量（粒）<input id="q-qty" type="number" min="1" step="1" required /></label>
+    <label>巡查员<input id="q-collector" required autocomplete="off" /></label>
+    <label class="check"><input id="q-ack" type="checkbox" /> 手机在线回执已回</label>
+    <p><button>送签收联</button></p>
+  </form>
+  <h3>领种判定（苗床）</h3>
+  <form id="q-req-form">
+    <label>申请编号<input id="q-app" required autocomplete="off" placeholder="按原号重新办理" /></label>
+    <label>苗床<input id="q-bed" required autocomplete="off" placeholder="例如：苗床乙" /></label>
+    <label>申请数量（粒）<input id="q-req" type="number" min="1" step="1" required /></label>
+    <div class="controls">
+      <button id="q-determine" type="submit">领种判定</button>
+      <button id="q-issue" type="button">实际领取（先领合规部分）</button>
+      <button id="q-issue-whole" type="button" class="secondary">整笔领取</button>
+    </div>
+  </form>
+  <h3>树木档案·扣额联</h3>
+  <div class="controls">
+    <button id="q-snapshot" type="button" class="secondary">查看已用限额与后续操作</button>
+    <button id="q-status" type="button" class="secondary">按申请号回查</button>
+  </div>
+  <div id="quota-result"></div>
+</section>
+<section>
   <div class="controls">
     <h2>本机日志</h2>
     <button id="export" class="secondary">导出日志</button>

@@ -134,6 +134,23 @@ details {
 summary {
   cursor: pointer;
 }
+h3 {
+  font-size: 16px;
+  margin: 18px 0 6px;
+}
+label.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 400;
+}
+label.check input {
+  width: auto;
+  min-height: 20px;
+}
+#quota-result p {
+  margin: 0.2em 0;
+}
 @media (max-width: 520px) {
   header a {
     float: none;

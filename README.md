@@ -73,6 +73,20 @@ npm run build
   `frontend/src/domain/<模块>.ts`，共享页面不写业务判断。
 - 想回到初始数据：清掉浏览器里 `ancient-tree-patrol:entries` 这一项，或调用 `resetModule(模块)`。
 
+## 采种限额规则
+
+苗木繁育的采种限额按「母树编号 + 季度」单独核算，规则集中在
+`frontend/src/business/seed-quota.ts`（手机端镜像在 `frontend/public/desk/quota.js`）：
+
+- 现场采种签收联按签收编号幂等入账，同一批重送不重复扣额，可按原号回查实际采收；
+- 超过已核定上限的种子只能待核，不能改成可播种库存；
+- 领种判定把已实际采收、可以领走的额度、留给档案核对的差额分别交给苗床；
+- 候领不占额度，实际领取以采种扣额联（领用编号）为准，另一张申领单不能重复用掉已签发数量；
+- 台账存于 localStorage（`ancient-tree-patrol:seed-quota`），手机重开后可按扣额联继续领取。
+
+手机端 `/desk/index.html` 的「采种限额与领种判定」区可核定上限、送签收联、做领种判定与实际领取，
+并查看树木档案口径的已用限额与后续操作。
+
 ## 工作台使用
 
 移动入口 /desk/index.html。使用 HTTPS 或 localhost 首次在线打开。草稿存于 localStorage，确认的日志存于 IndexedDB。支持定位、离线重开及 JSON 导出，数据按设备及站点保留。
